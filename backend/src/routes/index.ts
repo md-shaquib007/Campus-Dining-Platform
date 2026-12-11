@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
-import { z } from 'zod';
 import { authenticate, authorize, requireCollege } from '../middlewares/auth.middleware';
 import { validateBody, validateQuery, validateParams } from '../middlewares/validate.middleware';
 import {
@@ -17,22 +16,31 @@ import {
   resetPasswordSchema,
   refreshTokenSchema,
   collegeSchema,
+  collegeUpdateSchema,
   hostelSchema,
   studentSchema,
   diningHallSchema,
   menuSchema,
+  menuQuerySchema,
+  specialMenuSchema,
+  onboardCollegeSchema,
+  qrTokenQuerySchema,
+  attendanceScanSchema,
+  mealAvailabilitySchema,
   dishSchema,
   ratingSchema,
   reviewSchema,
   complaintSchema,
   complaintUpdateSchema,
   mealSkipSchema,
+  mealSkipApprovalSchema,
   suggestionSchema,
   pollSchema,
   voteSchema,
   announcementSchema,
   reportSchema,
   idParamSchema,
+  mealIdParamSchema,
   searchSchema,
 } from '../validators';
 import * as authController from '../controllers/auth.controller';
@@ -48,8 +56,8 @@ router.use(globalRateLimiter);
 router.use(sanitizeInputMiddleware);
 
 // ─── Attendance & Digital QR Pass ───────────────────────────────────────────
-router.get('/attendance/qr-token', authenticate, authorize(UserRole.STUDENT), attendanceController.getMealPassToken);
-router.post('/attendance/scan', authenticate, authorize(UserRole.MESS_OPERATOR, UserRole.WARDEN, UserRole.COLLEGE_ADMIN), attendanceController.scanAttendance);
+router.get('/attendance/qr-token', authenticate, authorize(UserRole.STUDENT), validateQuery(qrTokenQuerySchema), attendanceController.getMealPassToken);
+router.post('/attendance/scan', authenticate, authorize(UserRole.MESS_OPERATOR, UserRole.WARDEN, UserRole.COLLEGE_ADMIN), validateBody(attendanceScanSchema), attendanceController.scanAttendance);
 router.get('/attendance/stats', authenticate, authorize(UserRole.MESS_OPERATOR, UserRole.WARDEN, UserRole.COLLEGE_ADMIN), attendanceController.getAttendanceStats);
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
@@ -67,10 +75,10 @@ router.get('/events/stream', sseAuth, sseHandler);
 
 // ─── Colleges (Super Admin) ──────────────────────────────────────────────────
 router.post('/colleges', authenticate, authorize(UserRole.SUPER_ADMIN), validateBody(collegeSchema), modulesController.createCollege);
-router.post('/colleges/onboard', authenticate, authorize(UserRole.SUPER_ADMIN), productionController.onboardCollege);
+router.post('/colleges/onboard', authenticate, authorize(UserRole.SUPER_ADMIN), validateBody(onboardCollegeSchema), productionController.onboardCollege);
 router.get('/colleges', authenticate, authorize(UserRole.SUPER_ADMIN), modulesController.getColleges);
 router.get('/colleges/:id', authenticate, validateParams(idParamSchema), modulesController.getCollege);
-router.patch('/colleges/:id', authenticate, authorize(UserRole.SUPER_ADMIN), validateParams(idParamSchema), modulesController.updateCollege);
+router.patch('/colleges/:id', authenticate, authorize(UserRole.SUPER_ADMIN), validateParams(idParamSchema), validateBody(collegeUpdateSchema), modulesController.updateCollege);
 
 // ─── Subscription ──────────────────────────────────────────────────────────────
 router.get('/subscription/usage', authenticate, authorize(UserRole.COLLEGE_ADMIN), productionController.getSubscriptionUsage);
@@ -91,25 +99,27 @@ router.get('/dining-halls/me', authenticate, productionController.getMyDiningHal
 
 // ─── Menus ───────────────────────────────────────────────────────────────────
 router.post('/menus', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateBody(menuSchema), modulesController.createMenu);
-router.post('/menus/special-event', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), productionController.createSpecialMenu);
-router.get('/menus', authenticate, modulesController.getMenu);
+router.post('/menus/special-event', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateBody(specialMenuSchema), productionController.createSpecialMenu);
+router.get('/menus', authenticate, validateQuery(menuQuerySchema), modulesController.getMenu);
 router.post('/menus/:id/publish', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(idParamSchema), modulesController.publishMenu);
-router.post('/meals/:mealId/dishes', authenticate, authorize(UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(z.object({ mealId: z.string().uuid() })), validateBody(dishSchema), upload.single('image'), modulesController.addDish);
+router.post('/meals/:mealId/dishes', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(mealIdParamSchema), upload.single('image'), validateBody(dishSchema), modulesController.addDish);
+router.patch('/meals/:mealId/availability', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(mealIdParamSchema), validateBody(mealAvailabilitySchema), modulesController.updateMealAvailability);
 
 // ─── Ratings & Reviews ───────────────────────────────────────────────────────
 router.post('/ratings', authenticate, authorize(UserRole.STUDENT), ratingRateLimiter, validateBody(ratingSchema), modulesController.createRating);
-router.get('/ratings/meal/:mealId', authenticate, modulesController.getMealRatings);
-router.post('/reviews', authenticate, authorize(UserRole.STUDENT), validateBody(reviewSchema), upload.single('image'), modulesController.createReview);
+router.get('/ratings/meal/:mealId', authenticate, validateParams(mealIdParamSchema), modulesController.getMealRatings);
+router.post('/reviews', authenticate, authorize(UserRole.STUDENT), upload.single('image'), validateBody(reviewSchema), modulesController.createReview);
 
 // ─── Complaints ────────────────────────────────────────────────────────────────
-router.post('/complaints', authenticate, complaintRateLimiter, validateBody(complaintSchema), upload.single('image'), modulesController.createComplaint);
+router.post('/complaints', authenticate, complaintRateLimiter, upload.single('image'), validateBody(complaintSchema), modulesController.createComplaint);
 router.get('/complaints', authenticate, requireCollege, modulesController.getComplaints);
 router.patch('/complaints/:id', authenticate, authorize(UserRole.WARDEN, UserRole.COLLEGE_ADMIN), validateParams(idParamSchema), validateBody(complaintUpdateSchema), modulesController.updateComplaint);
 router.get('/complaints/sla-breaches', authenticate, authorize(UserRole.WARDEN, UserRole.COLLEGE_ADMIN), productionController.getSlaBreaches);
 
 // ─── Meal Skips ────────────────────────────────────────────────────────────────
+router.get('/meal-skips', authenticate, requireCollege, modulesController.getMealSkips);
 router.post('/meal-skips', authenticate, authorize(UserRole.STUDENT), validateBody(mealSkipSchema), modulesController.createMealSkip);
-router.patch('/meal-skips/:id', authenticate, authorize(UserRole.WARDEN), validateParams(idParamSchema), modulesController.approveMealSkip);
+router.patch('/meal-skips/:id', authenticate, authorize(UserRole.WARDEN, UserRole.COLLEGE_ADMIN), validateParams(idParamSchema), validateBody(mealSkipApprovalSchema), modulesController.approveMealSkip);
 
 // ─── Polls ─────────────────────────────────────────────────────────────────────
 router.post('/polls', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), validateBody(pollSchema), modulesController.createPoll);
@@ -120,6 +130,7 @@ router.post('/polls/:id/vote', authenticate, authorize(UserRole.STUDENT), valida
 router.post('/suggestions', authenticate, authorize(UserRole.STUDENT), validateBody(suggestionSchema), modulesController.createSuggestion);
 router.get('/suggestions', authenticate, requireCollege, modulesController.getSuggestions);
 router.post('/suggestions/:id/upvote', authenticate, authorize(UserRole.STUDENT), validateParams(idParamSchema), modulesController.upvoteSuggestion);
+router.patch('/suggestions/:id/approve', authenticate, authorize(UserRole.WARDEN, UserRole.COLLEGE_ADMIN), validateParams(idParamSchema), modulesController.approveSuggestion);
 
 // ─── Announcements ───────────────────────────────────────────────────────────
 router.post('/announcements', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), validateBody(announcementSchema), modulesController.createAnnouncement);
@@ -135,8 +146,8 @@ router.patch('/notifications/:id/read', authenticate, validateParams(idParamSche
 router.get('/analytics/dashboard', authenticate, modulesController.getDashboard);
 router.get('/analytics/demand', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), productionController.getDemandPrediction);
 router.get('/analytics/executive-summary', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), productionController.getExecutiveSummary);
-router.get('/analytics/contractor/:id', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), validateParams(idParamSchema), modulesController.getContractorPerformance);
-router.get('/analytics/contractor/:id/scorecard', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN), validateParams(idParamSchema), productionController.getContractorScorecard);
+router.get('/analytics/contractor/:id', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(idParamSchema), modulesController.getContractorPerformance);
+router.get('/analytics/contractor/:id/scorecard', authenticate, authorize(UserRole.COLLEGE_ADMIN, UserRole.WARDEN, UserRole.MESS_OPERATOR), validateParams(idParamSchema), productionController.getContractorScorecard);
 
 // ─── Audit Logs ────────────────────────────────────────────────────────────────
 router.get('/audit-logs', authenticate, authorize(UserRole.SUPER_ADMIN, UserRole.COLLEGE_ADMIN), productionController.getAuditLogs);

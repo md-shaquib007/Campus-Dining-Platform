@@ -13,10 +13,15 @@ import routes from './routes';
 import { errorHandler, notFoundHandler } from './middlewares/validate.middleware';
 
 const app = express();
+app.set('trust proxy', 1);
 const httpServer = createServer(app);
 
-if (!fs.existsSync('logs')) fs.mkdirSync('logs');
-if (!fs.existsSync(env.UPLOAD_DIR)) fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
+const resolvedUploadDir = path.isAbsolute(env.UPLOAD_DIR)
+  ? env.UPLOAD_DIR
+  : path.join(process.cwd(), env.UPLOAD_DIR);
+
+if (!env.isVercel && !fs.existsSync('logs')) fs.mkdirSync('logs');
+if (!fs.existsSync(resolvedUploadDir)) fs.mkdirSync(resolvedUploadDir, { recursive: true });
 
 app.use(
   helmet({
@@ -25,16 +30,32 @@ app.use(
   })
 );
 
+const allowedOrigins = new Set(
+  env.FRONTEND_URL.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+if (process.env.VERCEL_URL) allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
+if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+  allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+}
+
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
   })
 );
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use('/uploads', express.static(path.join(process.cwd(), env.UPLOAD_DIR)));
+app.use('/uploads', express.static(resolvedUploadDir));
 
 const swaggerSpec = swaggerJsdoc({
   definition: {
@@ -44,7 +65,7 @@ const swaggerSpec = swaggerJsdoc({
       version: '2.0.0',
       description: 'Campus Dining Intelligence Platform — Production API',
     },
-    servers: [{ url: `http://localhost:${env.port}/api/v1` }],
+    servers: [{ url: env.isVercel ? '/api/v1' : `http://localhost:${env.port}/api/v1` }],
     components: {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -119,10 +140,11 @@ const handleGracefulShutdown = (signal: string) => {
   }, 10000).unref();
 };
 
-process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
-
-start();
+if (!env.isVercel) {
+  process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
+  start();
+}
 
 export default app;
 export { httpServer };

@@ -49,6 +49,15 @@ export const collegeSchema = z.object({
   phone: z.string().optional(),
 });
 
+export const collegeUpdateSchema = collegeSchema
+  .partial()
+  .extend({
+    isActive: z.boolean().optional(),
+  })
+  .refine((d) => Object.keys(d).length > 0, {
+    message: 'At least one field must be provided for update',
+  });
+
 export const hostelSchema = z.object({
   name: z.string().min(2).max(100),
   code: z.string().min(1).max(20),
@@ -78,8 +87,60 @@ export const diningHallSchema = z.object({
 });
 
 export const menuSchema = z.object({
-  diningHallId: z.string().uuid(),
+  diningHallId: z.string().min(1),
   menuDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+});
+
+export const menuQuerySchema = z.object({
+  diningHallId: z.string().min(1),
+  date: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format')),
+});
+
+export const specialMenuSchema = z.object({
+  diningHallId: z.string().min(1),
+  menuDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  eventName: z.string().min(2).max(120),
+  meals: z.array(
+    z.object({
+      mealType: z.nativeEnum(MealType),
+      dishes: z.array(
+        z.object({
+          name: z.string().min(1).max(100),
+          isVegetarian: z.boolean().optional(),
+          isSpecial: z.boolean().optional(),
+        })
+      ).min(1),
+    })
+  ).min(1),
+});
+
+export const onboardCollegeSchema = z.object({
+  name: z.string().min(2).max(100),
+  slug: z.string().min(2).max(50).optional(),
+  adminEmail: z.string().email(),
+  adminPassword: z.string().min(8, 'Password must be at least 8 characters').regex(/[A-Z]/, 'Must contain uppercase').regex(/[0-9]/, 'Must contain number'),
+  adminFirstName: z.string().min(1).max(50),
+  adminLastName: z.string().min(1).max(50),
+  hostelName: z.string().min(2).max(100),
+  hostelCode: z.string().min(1).max(20),
+});
+
+export const qrTokenQuerySchema = z.object({
+  mealType: z.nativeEnum(MealType).default('LUNCH'),
+});
+
+export const attendanceScanSchema = z
+  .object({
+    token: z.string().min(10).optional(),
+    rollNumber: z.string().min(1).max(50).optional(),
+    mealType: z.nativeEnum(MealType).default('LUNCH'),
+  })
+  .refine((d) => Boolean(d.token || d.rollNumber), {
+    message: 'Either QR token or roll number is required',
+  });
+
+export const mealAvailabilitySchema = z.object({
+  isAvailable: z.boolean(),
 });
 
 export const mealSchema = z.object({
@@ -92,12 +153,12 @@ export const mealSchema = z.object({
 export const dishSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().optional(),
-  isVegetarian: z.boolean().default(true),
-  isSpecial: z.boolean().default(false),
-  calories: z.number().int().optional(),
-  protein: z.number().optional(),
-  carbs: z.number().optional(),
-  fat: z.number().optional(),
+  isVegetarian: z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean()).default(true),
+  isSpecial: z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean()).default(false),
+  calories: z.preprocess((v) => (v === '' || v === undefined ? undefined : Number(v)), z.number().int().min(0).optional()),
+  protein: z.preprocess((v) => (v === '' || v === undefined ? undefined : Number(v)), z.number().min(0).optional()),
+  carbs: z.preprocess((v) => (v === '' || v === undefined ? undefined : Number(v)), z.number().min(0).optional()),
+  fat: z.preprocess((v) => (v === '' || v === undefined ? undefined : Number(v)), z.number().min(0).optional()),
   allergens: z.array(z.string()).default([]),
 });
 
@@ -138,6 +199,10 @@ export const mealSkipSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const mealSkipApprovalSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+});
+
 export const suggestionSchema = z.object({
   category: z.nativeEnum(SuggestionCategory),
   title: z.string().min(5).max(200),
@@ -173,6 +238,10 @@ export const reportSchema = z.object({
 
 export const idParamSchema = z.object({
   id: z.string().uuid(),
+});
+
+export const mealIdParamSchema = z.object({
+  mealId: z.string().uuid(),
 });
 
 export const searchSchema = z.object({

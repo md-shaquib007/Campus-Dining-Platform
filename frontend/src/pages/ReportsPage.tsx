@@ -13,10 +13,16 @@ const REPORT_TYPES = [
   { type: 'YEARLY', label: 'Yearly Report', desc: 'Annual performance review' },
 ];
 
+const FORMAT_META: Record<string, { mime: string; ext: string }> = {
+  CSV: { mime: 'text/csv', ext: 'csv' },
+  PDF: { mime: 'application/pdf', ext: 'pdf' },
+  EXCEL: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' },
+};
+
 export default function ReportsPage() {
   const [loading, setLoading] = useState<string | null>(null);
 
-  const generate = async (type: string, format: string) => {
+  const generate = async (type: string, format: 'CSV' | 'PDF' | 'EXCEL') => {
     setLoading(`${type}-${format}`);
     try {
       const endDate = new Date();
@@ -45,14 +51,15 @@ export default function ReportsPage() {
         startDate: startDate.toISOString(),
         endDate: endDate.toISOString(),
       });
-      const blob = new Blob([response.data], { type: 'text/csv' });
+      const meta = FORMAT_META[format];
+      const blob = new Blob([response.data], { type: meta.mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `cdip-${type.toLowerCase()}-report.csv`;
+      a.download = `cdip-${type.toLowerCase()}-report.${meta.ext}`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success('Report downloaded');
+      toast.success(`${format} report downloaded`);
     } catch {
       toast.error('Failed to generate report');
     } finally {
@@ -75,14 +82,18 @@ export default function ReportsPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">{report.desc}</p>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => generate(report.type, 'CSV')}
-                  disabled={loading === `${report.type}-CSV`}
-                >
-                  <Download className="h-4 w-4" /> CSV
-                </Button>
+              <div className="flex flex-wrap gap-2">
+                {(['CSV', 'PDF', 'EXCEL'] as const).map((fmt) => (
+                  <Button
+                    key={fmt}
+                    size="sm"
+                    variant={fmt === 'CSV' ? 'default' : 'outline'}
+                    onClick={() => generate(report.type, fmt)}
+                    disabled={loading === `${report.type}-${fmt}`}
+                  >
+                    <Download className="h-4 w-4" /> {fmt === 'EXCEL' ? 'Excel' : fmt}
+                  </Button>
+                ))}
               </div>
             </CardContent>
           </Card>

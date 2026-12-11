@@ -18,11 +18,25 @@ export default function SettingsPage() {
       <Card>
         <CardHeader><CardTitle>Profile</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div><span className="text-muted-foreground">Name</span><p className="font-medium">{user?.firstName} {user?.lastName}</p></div>
-            <div><span className="text-muted-foreground">Email</span><p className="font-medium">{user?.email}</p></div>
-            <div><span className="text-muted-foreground">Role</span><p className="font-medium">{user && formatRole(user.role)}</p></div>
-            <div><span className="text-muted-foreground">College</span><p className="font-medium">{user?.college?.name ?? 'Platform Admin'}</p></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div className="min-w-0">
+              <span className="text-muted-foreground">Name</span>
+              <p className="font-medium break-words">{user?.firstName} {user?.lastName}</p>
+            </div>
+            <div className="min-w-0">
+              <span className="text-muted-foreground">Email</span>
+              <p className="font-medium break-all">{user?.email}</p>
+            </div>
+            <div className="min-w-0">
+              <span className="text-muted-foreground">Role</span>
+              <p className="font-medium">{user && formatRole(user.role)}</p>
+            </div>
+            <div className="min-w-0">
+              <span className="text-muted-foreground">College</span>
+              <p className="font-medium break-words">
+                {user?.college?.name ?? (user?.role === 'SUPER_ADMIN' ? 'Platform Admin' : 'Assigned Institution')}
+              </p>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -30,7 +44,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
         <CardContent>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-medium text-sm">Theme</p>
               <p className="text-xs text-muted-foreground">Currently using {theme} mode</p>

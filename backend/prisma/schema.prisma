@@ -269,9 +269,10 @@ model User {
   contractor    Contractor?
   ratings       Rating[]
   reviews       Review[]
-  complaints    Complaint[]
-  suggestions   Suggestion[]
-  votes         Vote[]
+  complaints        Complaint[]
+  suggestions       Suggestion[]
+  suggestionUpvotes SuggestionUpvote[]
+  votes             Vote[]
   notifications Notification[]
   auditLogs     AuditLog[]
   reports       Report[]
@@ -515,11 +516,25 @@ model Suggestion {
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
-  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college           College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  suggestionUpvotes SuggestionUpvote[]
 
   @@index([collegeId])
   @@index([upvotes])
+}
+
+model SuggestionUpvote {
+  id           String   @id @default(uuid())
+  suggestionId String
+  userId       String
+  createdAt    DateTime @default(now())
+
+  suggestion Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([suggestionId, userId])
+  @@index([suggestionId])
 }
 
 model MealSkip {

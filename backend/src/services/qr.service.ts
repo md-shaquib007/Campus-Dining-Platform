@@ -50,14 +50,26 @@ export class QRService {
       .update(encodedData)
       .digest('base64url');
 
-    if (signature !== expectedSignature) {
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedSignature, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       throw new Error('QR token signature verification failed');
     }
 
-    const payload: QRTokenPayload = JSON.parse(Buffer.from(encodedData, 'base64url').toString('utf-8'));
+    let payload: QRTokenPayload;
+    try {
+      payload = JSON.parse(Buffer.from(encodedData, 'base64url').toString('utf-8'));
+    } catch {
+      throw new Error('Malformed QR token payload');
+    }
 
     if (Date.now() / 1000 > payload.exp) {
       throw new Error('QR token has expired');
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (payload.date && payload.date !== todayStr) {
+      throw new Error('QR token is not valid for today');
     }
 
     return payload;
@@ -70,7 +82,7 @@ export class QRService {
     token?: string;
     rollNumber?: string;
     mealType?: MealType;
-    diningHallId?: string;
+    collegeId?: string | null;
   }) {
     let studentId: string | null = null;
     let rollNumber: string | null = null;
@@ -87,9 +99,12 @@ export class QRService {
       throw new Error('Either QR token or roll number is required');
     }
 
-    // Find student
+    // Tenant-scoped student lookup
     const student = await prisma.student.findFirst({
-      where: rollNumber ? { rollNumber } : { userId: studentId! },
+      where: {
+        ...(studentId ? { id: studentId } : { rollNumber: rollNumber! }),
+        ...(input.collegeId ? { hostel: { collegeId: input.collegeId } } : {}),
+      },
       include: {
         user: { select: { firstName: true, lastName: true, email: true, avatar: true } },
         hostel: { select: { id: true, name: true, code: true, collegeId: true } },
@@ -113,27 +128,29 @@ export class QRService {
       },
     });
 
-    // Record or update attendance
-    const attendance = await prisma.attendance.upsert({
-      where: {
-        studentId_date_mealType: {
-          studentId: student.id,
-          date: today,
-          mealType,
-        },
-      },
-      update: { attended: true },
-      create: {
-        studentId: student.id,
-        hostelId: student.hostelId,
-        date: today,
-        mealType,
-        attended: true,
-      },
-    });
+    // Only log attended=true if student did NOT have an approved skip
+    const attendance = mealSkip
+      ? null
+      : await prisma.attendance.upsert({
+          where: {
+            studentId_date_mealType: {
+              studentId: student.id,
+              date: today,
+              mealType,
+            },
+          },
+          update: { attended: true },
+          create: {
+            studentId: student.id,
+            hostelId: student.hostelId,
+            date: today,
+            mealType,
+            attended: true,
+          },
+        });
 
     return {
-      success: true,
+      success: !mealSkip,
       attendance,
       student: {
         id: student.id,

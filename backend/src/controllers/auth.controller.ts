@@ -7,31 +7,19 @@ import { asyncHandler } from '../middlewares/validate.middleware';
 import { auditLog } from '../middlewares/auth.middleware';
 
 export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
-  try {
-    const result = await AuthService.login(req.body.email, req.body.password);
-    res.json(successResponse(result, 'Login successful'));
-  } catch {
-    throw new AppError(401, 'Invalid credentials');
-  }
+  const result = await AuthService.login(req.body.email, req.body.password);
+  res.json(successResponse(result, 'Login successful'));
 });
 
 export const register = asyncHandler(async (req: AuthRequest, res: Response) => {
-  try {
-    const result = await AuthService.register(req.body);
-    await EmailService.sendVerificationEmail(result.user.email, result.verifyToken!);
-    res.status(201).json(successResponse(result.user, 'Registration successful. Please verify your email.'));
-  } catch (error) {
-    throw new AppError(409, error instanceof Error ? error.message : 'Registration failed');
-  }
+  const result = await AuthService.register(req.body);
+  await EmailService.sendVerificationEmail(result.user.email, result.verifyToken!);
+  res.status(201).json(successResponse(result.user, 'Registration successful. Please verify your email.'));
 });
 
 export const refresh = asyncHandler(async (req: AuthRequest, res: Response) => {
-  try {
-    const result = await AuthService.refresh(req.body.refreshToken);
-    res.json(successResponse(result, 'Token refreshed'));
-  } catch {
-    throw new AppError(401, 'Invalid refresh token');
-  }
+  const result = await AuthService.refresh(req.body.refreshToken);
+  res.json(successResponse(result, 'Token refreshed'));
 });
 
 export const logout = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -51,21 +39,13 @@ export const forgotPassword = asyncHandler(async (req: AuthRequest, res: Respons
 });
 
 export const resetPassword = asyncHandler(async (req: AuthRequest, res: Response) => {
-  try {
-    await AuthService.resetPassword(req.body.token, req.body.password);
-    res.json(successResponse(null, 'Password reset successful'));
-  } catch {
-    throw new AppError(400, 'Invalid or expired reset token');
-  }
+  await AuthService.resetPassword(req.body.token, req.body.password);
+  res.json(successResponse(null, 'Password reset successful'));
 });
 
 export const verifyEmail = asyncHandler(async (req: AuthRequest, res: Response) => {
-  try {
-    await AuthService.verifyEmail(req.query.token as string);
-    res.json(successResponse(null, 'Email verified successfully'));
-  } catch {
-    throw new AppError(400, 'Invalid verification token');
-  }
+  await AuthService.verifyEmail(req.query.token as string);
+  res.json(successResponse(null, 'Email verified successfully'));
 });
 
 export const getMe = asyncHandler(async (req: AuthRequest, res: Response) => {

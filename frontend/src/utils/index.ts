@@ -20,8 +20,10 @@ export function formatRole(role: string): string {
   return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function getInitials(firstName: string, lastName: string): string {
-  return `${firstName[0]}${lastName[0]}`.toUpperCase();
+export function getInitials(firstName?: string, lastName?: string): string {
+  const f = firstName?.trim()?.[0] || '';
+  const l = lastName?.trim()?.[0] || '';
+  return `${f}${l}`.toUpperCase() || 'U';
 }
 
 export function getRatingColor(rating: number): string {

@@ -88,21 +88,29 @@ export class DiningHallRepository {
     if (role === UserRole.STUDENT && user.student?.hostel?.diningHall) {
       return prisma.diningHall.findUnique({
         where: { id: user.student.hostel.diningHall.id },
-        include: { timings: true, hostel: true },
+        include: { timings: true, hostel: true, contractor: true },
       });
     }
 
     if (role === UserRole.WARDEN && user.warden?.hostel) {
       return prisma.diningHall.findFirst({
         where: { hostelId: user.warden.hostelId },
-        include: { timings: true, hostel: true },
+        include: { timings: true, hostel: true, contractor: true },
       });
+    }
+
+    if (role === UserRole.MESS_OPERATOR && user.contractor) {
+      const hall = await prisma.diningHall.findFirst({
+        where: { contractorId: user.contractor.id, isActive: true },
+        include: { timings: true, hostel: true, contractor: true },
+      });
+      if (hall) return hall;
     }
 
     if (collegeId) {
       return prisma.diningHall.findFirst({
         where: { collegeId, isActive: true },
-        include: { timings: true, hostel: true },
+        include: { timings: true, hostel: true, contractor: true },
       });
     }
 

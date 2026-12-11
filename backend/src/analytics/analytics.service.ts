@@ -53,7 +53,11 @@ export class AnalyticsService {
       prisma.hostel.findMany({
         where: { collegeId },
         include: {
-          _count: { select: { students: true, mealSkips: true } },
+          _count: { select: { students: true } },
+          mealSkips: {
+            where: { skipDate: { gte: weekAgo }, status: 'APPROVED' },
+            select: { id: true },
+          },
         },
       }),
       ComplaintRepository.countBreachingSla(collegeId),
@@ -105,7 +109,7 @@ export class AnalyticsService {
         hostelComparison: hostels.map((h) => ({
           name: h.name,
           students: h._count.students,
-          skips: h._count.mealSkips,
+          skips: h.mealSkips.length,
         })),
       },
       demandPrediction,
@@ -127,8 +131,16 @@ export class AnalyticsService {
     });
 
     const allRatings = halls.flatMap((h) => h.menus.flatMap((m) => m.meals.flatMap((meal) => meal.ratings)));
+    const mealIds = halls.flatMap((h) => h.menus.flatMap((m) => m.meals.map((meal) => meal.id)));
+    const collegeIds = Array.from(new Set(halls.map((h) => h.collegeId)));
+
     const complaints = await prisma.complaint.count({
-      where: { mealId: { in: halls.flatMap((h) => h.menus.flatMap((m) => m.meals.map((meal) => meal.id))) } },
+      where: {
+        OR: [
+          ...(mealIds.length ? [{ mealId: { in: mealIds } }] : []),
+          ...(collegeIds.length ? [{ collegeId: { in: collegeIds }, mealId: null }] : []),
+        ],
+      },
     });
 
     const avgRating = allRatings.length
@@ -208,6 +220,30 @@ export class SearchService {
       });
     }
 
+    if (type === 'all' || type === 'meals' || type === 'menus') {
+      results.dishes = await prisma.dish.findMany({
+        where: {
+          name: searchFilter,
+          ...(collegeId ? { meal: { menu: { diningHall: { collegeId } } } } : {}),
+        },
+        skip,
+        take: limit,
+        select: { id: true, name: true, isVegetarian: true, isSpecial: true },
+      });
+    }
+
+    if (type === 'all' || type === 'reviews') {
+      results.reviews = await prisma.review.findMany({
+        where: {
+          content: searchFilter,
+          ...(collegeId ? { user: { collegeId } } : {}),
+        },
+        skip,
+        take: limit,
+        select: { id: true, content: true, createdAt: true },
+      });
+    }
+
     return results;
   }
 }
@@ -218,7 +254,7 @@ export class ReportService {
     return `"${field.replace(/"/g, '""')}"`;
   }
 
-  static async generateCSV(collegeId: string, startDate: Date, endDate: Date) {
+  private static async fetchReportData(collegeId: string, startDate: Date, endDate: Date) {
     const [ratings, complaints, skips] = await Promise.all([
       prisma.rating.findMany({
         where: {
@@ -234,6 +270,11 @@ export class ReportService {
         where: { hostel: { collegeId }, skipDate: { gte: startDate, lte: endDate } },
       }),
     ]);
+    return { ratings, complaints, skips };
+  }
+
+  static async generateCSV(collegeId: string, startDate: Date, endDate: Date) {
+    const { ratings, complaints, skips } = await this.fetchReportData(collegeId, startDate, endDate);
 
     const lines = [
       'CDIP Report',
@@ -256,6 +297,85 @@ export class ReportService {
     ];
 
     return lines.join('\n');
+  }
+
+  static async generatePDF(collegeId: string, startDate: Date, endDate: Date): Promise<Buffer> {
+    const PDFDocument = (await import('pdfkit')).default;
+    const { ratings, complaints, skips } = await this.fetchReportData(collegeId, startDate, endDate);
+
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 50 });
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      doc.fontSize(18).text('CDIP Dining Intelligence Report', { underline: true });
+      doc.fontSize(11).text(`Period: ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`);
+      doc.moveDown();
+
+      doc.fontSize(14).text(`Summary`);
+      doc.fontSize(11).text(`Total Ratings: ${ratings.length}`);
+      doc.text(`Total Complaints: ${complaints.length}`);
+      doc.text(`Total Meal Skips: ${skips.length}`);
+      doc.moveDown();
+
+      if (ratings.length) {
+        doc.fontSize(13).text('Recent Ratings');
+        ratings.slice(0, 30).forEach((r) => {
+          doc.fontSize(10).text(`- ${r.user.firstName} ${r.user.lastName} | ${r.meal.mealType} | Overall: ${r.overall}/5`);
+        });
+        doc.moveDown();
+      }
+
+      if (complaints.length) {
+        doc.fontSize(13).text('Complaints');
+        complaints.slice(0, 30).forEach((c) => {
+          doc.fontSize(10).text(`- [${c.status}] ${c.title} (${c.category})`);
+        });
+        doc.moveDown();
+      }
+
+      doc.end();
+    });
+  }
+
+  static async generateExcel(collegeId: string, startDate: Date, endDate: Date): Promise<Buffer> {
+    const ExcelJS = (await import('exceljs')).default;
+    const { ratings, complaints, skips } = await this.fetchReportData(collegeId, startDate, endDate);
+
+    const workbook = new ExcelJS.Workbook();
+    const ratingsSheet = workbook.addWorksheet('Ratings');
+    ratingsSheet.addRow(['User', 'Meal', 'Taste', 'Quality', 'Quantity', 'Hygiene', 'Variety', 'Temperature', 'Overall', 'Date']);
+    ratings.forEach((r) => {
+      ratingsSheet.addRow([
+        `${r.user.firstName} ${r.user.lastName}`,
+        r.meal.mealType,
+        r.taste,
+        r.quality,
+        r.quantity,
+        r.hygiene,
+        r.variety,
+        r.temperature,
+        r.overall,
+        r.createdAt.toISOString(),
+      ]);
+    });
+
+    const complaintsSheet = workbook.addWorksheet('Complaints');
+    complaintsSheet.addRow(['Title', 'Category', 'Status', 'Date']);
+    complaints.forEach((c) => {
+      complaintsSheet.addRow([c.title, c.category, c.status, c.createdAt.toISOString()]);
+    });
+
+    const skipsSheet = workbook.addWorksheet('Meal Skips');
+    skipsSheet.addRow(['Date', 'Meal', 'Reason', 'Status']);
+    skips.forEach((s) => {
+      skipsSheet.addRow([s.skipDate.toISOString().split('T')[0], s.mealType, s.reason, s.status]);
+    });
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer);
   }
 
   static async createReportRecord(collegeId: string, userId: string, type: string, format: string, startDate: Date, endDate: Date, filePath?: string) {

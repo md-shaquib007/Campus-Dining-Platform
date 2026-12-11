@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { UserRole } from '@prisma/client';
-import { AuthRequest } from '../types';
+import { AuthRequest, ConflictError, ForbiddenError, NotFoundError } from '../types';
 import { successResponse, paginate } from '../utils';
 import { asyncHandler } from '../middlewares/validate.middleware';
 import { auditLog } from '../middlewares/auth.middleware';
@@ -75,10 +75,25 @@ export const getSlaBreaches = asyncHandler(async (req: AuthRequest, res: Respons
 
 export const createSpecialMenu = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { diningHallId, menuDate, eventName, meals } = req.body;
+  const parsedDate = new Date(menuDate);
+
+  const hall = await prisma.diningHall.findUnique({ where: { id: diningHallId } });
+  if (!hall) throw new NotFoundError('Dining hall not found');
+  if (req.user!.role !== UserRole.SUPER_ADMIN && hall.collegeId !== req.user!.collegeId) {
+    throw new ForbiddenError('Access denied to this dining hall');
+  }
+
+  const existing = await prisma.menu.findUnique({
+    where: { diningHallId_menuDate: { diningHallId, menuDate: parsedDate } },
+  });
+  if (existing) {
+    throw new ConflictError('A menu already exists for this dining hall and date');
+  }
+
   const menu = await prisma.menu.create({
     data: {
       diningHallId,
-      menuDate: new Date(menuDate),
+      menuDate: parsedDate,
       status: 'DRAFT',
       isSpecialEvent: true,
       eventName,
@@ -111,11 +126,20 @@ export const markAllNotificationsRead = asyncHandler(async (req: AuthRequest, re
 
 export const getContractorScorecard = asyncHandler(async (req: AuthRequest, res: Response) => {
   const contractorId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const performance = await AnalyticsService.getContractorPerformance(contractorId);
   const contractor = await prisma.contractor.findUnique({
     where: { id: contractorId },
     include: { user: { select: { firstName: true, lastName: true } }, diningHalls: true },
   });
+  if (!contractor) throw new NotFoundError('Contractor not found');
+
+  if (req.user!.role === UserRole.MESS_OPERATOR && contractor.userId !== req.user!.userId) {
+    throw new ForbiddenError('Access denied to other contractor scorecards');
+  }
+  if (req.user!.role !== UserRole.SUPER_ADMIN && contractor.collegeId !== req.user!.collegeId) {
+    throw new ForbiddenError('Cross-tenant access denied');
+  }
+
+  const performance = await AnalyticsService.getContractorPerformance(contractorId);
   res.json(successResponse({ contractor, performance }));
 });
 

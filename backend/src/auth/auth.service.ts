@@ -1,9 +1,10 @@
+import crypto from 'crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { User, UserRole } from '@prisma/client';
 import { env } from '../config';
 import prisma from '../config/database';
-import { JwtPayload } from '../types';
+import { JwtPayload, UnauthorizedError, ConflictError, ValidationError } from '../types';
 import { toUserDto } from '../dtos';
 import { generateToken } from '../utils';
 import { UserRepository } from '../repositories';
@@ -16,7 +17,7 @@ export class AuthService {
   }
 
   static async hashToken(token: string): Promise<string> {
-    return bcrypt.hash(token, 10);
+    return crypto.createHash('sha256').update(token).digest('hex');
   }
 
   static async comparePassword(password: string, hash: string): Promise<boolean> {
@@ -25,7 +26,11 @@ export class AuthService {
 
   static async compareToken(token: string, hash: string | null | undefined): Promise<boolean> {
     if (!hash) return false;
-    return bcrypt.compare(token, hash);
+    const expected = crypto.createHash('sha256').update(token).digest('hex');
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(hash, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
   }
 
   static generateAccessToken(payload: JwtPayload): string {
@@ -33,7 +38,11 @@ export class AuthService {
   }
 
   static generateRefreshToken(payload: JwtPayload): string {
-    return jwt.sign(payload, env.JWT_REFRESH_SECRET, { expiresIn: env.JWT_REFRESH_EXPIRES_IN } as SignOptions);
+    return jwt.sign(
+      { ...payload, jti: crypto.randomUUID() },
+      env.JWT_REFRESH_SECRET,
+      { expiresIn: env.JWT_REFRESH_EXPIRES_IN } as SignOptions
+    );
   }
 
   static verifyRefreshToken(token: string): JwtPayload {
@@ -54,14 +63,22 @@ export class AuthService {
   }
 
   static async login(email: string, password: string) {
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({
+      where: { email },
+      include: {
+        student: { include: { hostel: { include: { diningHall: true } }, room: true } },
+        warden: { include: { hostel: { include: { diningHall: true } } } },
+        contractor: true,
+        college: true,
+      },
+    });
     if (!user || !user.isActive) {
-      throw new Error('Invalid credentials');
+      throw new UnauthorizedError('Invalid credentials');
     }
 
     const valid = await this.comparePassword(password, user.passwordHash);
     if (!valid) {
-      throw new Error('Invalid credentials');
+      throw new UnauthorizedError('Invalid credentials');
     }
 
     const payload = this.buildJwtPayload(user);
@@ -75,23 +92,34 @@ export class AuthService {
     });
 
     return {
-      user: this.sanitizeUser(user),
+      user: {
+        ...this.sanitizeUser(user),
+        student: user.student,
+        warden: user.warden,
+        contractor: user.contractor,
+        college: user.college,
+      },
       accessToken,
       refreshToken,
     };
   }
 
   static async refresh(refreshToken: string) {
-    const payload = this.verifyRefreshToken(refreshToken);
+    let payload: JwtPayload;
+    try {
+      payload = this.verifyRefreshToken(refreshToken);
+    } catch {
+      throw new UnauthorizedError('Invalid refresh token');
+    }
     const user = await prisma.user.findUnique({ where: { id: payload.userId } });
 
     if (!user || !user.isActive) {
-      throw new Error('Invalid refresh token');
+      throw new UnauthorizedError('Invalid refresh token');
     }
 
     const valid = await this.compareToken(refreshToken, user.refreshTokenHash);
     if (!valid) {
-      throw new Error('Invalid refresh token');
+      throw new UnauthorizedError('Invalid refresh token');
     }
 
     const newPayload = this.buildJwtPayload(user);
@@ -119,7 +147,7 @@ export class AuthService {
   }) {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
-      throw new Error('Email already registered');
+      throw new ConflictError('Email already registered');
     }
 
     if (data.collegeId) {
@@ -167,7 +195,7 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new Error('Invalid or expired reset token');
+      throw new ValidationError('Invalid or expired reset token');
     }
 
     const passwordHash = await this.hashPassword(newPassword);
@@ -180,7 +208,7 @@ export class AuthService {
   static async verifyEmail(token: string) {
     const user = await prisma.user.findFirst({ where: { verifyToken: token } });
     if (!user) {
-      throw new Error('Invalid verification token');
+      throw new ValidationError('Invalid verification token');
     }
 
     await prisma.user.update({

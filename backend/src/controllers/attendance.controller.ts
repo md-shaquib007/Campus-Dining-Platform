@@ -41,13 +41,14 @@ export const getMealPassToken = async (req: AuthRequest, res: ExpressResponse, n
   }
 };
 
-export const scanAttendance = async (req: AuthRequest, res: ExpressResponse, next: NextFunction) => {
+export const scanAttendance = async (req: AuthRequest, res: ExpressResponse, _next: NextFunction) => {
   try {
     const { token, rollNumber, mealType } = req.body;
     const result = await QRService.verifyAndRecordAttendance({
       token,
       rollNumber,
       mealType,
+      collegeId: req.user!.collegeId,
     });
 
     res.json(result);

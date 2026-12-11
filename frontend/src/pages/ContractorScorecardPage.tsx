@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { BarChart3 } from 'lucide-react';
 import { analyticsApi, diningHallApi } from '@/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { StatCard, Skeleton } from '@/components/ui/Skeleton';
+import { StatCard, Skeleton, EmptyState } from '@/components/ui/Skeleton';
 import { getRatingColor } from '@/utils';
 
 export default function ContractorScorecardPage() {
@@ -16,20 +17,26 @@ export default function ContractorScorecardPage() {
     enabled: user?.role !== 'MESS_OPERATOR',
   });
 
-  const availableContractors = diningHalls
-    ?.filter((h) => h.contractorId && h.contractor)
-    .map((h) => h.contractor!);
+  const availableContractors = Array.from(
+    new Map(
+      (diningHalls ?? [])
+        .filter((h) => h.contractorId && h.contractor)
+        .map((h) => [h.contractor!.id, h.contractor!])
+    ).values()
+  );
 
   const activeContractorId =
     user?.contractor?.id ||
     selectedContractorId ||
+    availableContractors[0]?.id ||
     diningHalls?.find((h) => h.contractorId)?.contractorId ||
     null;
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['contractor-scorecard', activeContractorId],
     queryFn: () => analyticsApi.getContractorScorecard(activeContractorId!).then((r) => r.data.data),
     enabled: !!activeContractorId,
+    retry: false,
   });
 
   const { data: summary } = useQuery({
@@ -40,17 +47,27 @@ export default function ContractorScorecardPage() {
 
   if (isLoading) return <Skeleton className="h-64" />;
 
+  if (!activeContractorId || error) {
+    return (
+      <EmptyState
+        icon={BarChart3}
+        title="Contractor scorecard unavailable"
+        description={error ? 'Unable to load scorecard data at this moment.' : 'No contractor is currently assigned to your dining halls.'}
+      />
+    );
+  }
+
   const performance = data?.performance as { averageRating?: number; totalRatings?: number; complaintCount?: number; performanceScore?: number } | undefined;
   const contractor = data?.contractor as { companyName?: string; user?: { firstName: string; lastName: string } } | undefined;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">Contractor Scorecard</h2>
           <p className="text-muted-foreground">{contractor?.companyName ?? 'Performance overview'}</p>
         </div>
-        {availableContractors && availableContractors.length > 1 && (
+        {availableContractors.length > 1 && (
           <select
             className="h-10 rounded-lg border border-input bg-background px-3 text-sm"
             value={activeContractorId || ''}

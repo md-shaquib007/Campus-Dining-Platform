@@ -62,14 +62,25 @@ export const createHostel = asyncHandler(async (req: AuthRequest, res: Response)
 });
 
 export const getHostels = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const collegeId = req.params.collegeId ? param(req.params.collegeId) : req.user!.collegeId!;
+  const collegeId = req.params.collegeId ? param(req.params.collegeId) : req.user!.collegeId;
   const { page, limit } = req.query as { page?: string; limit?: string };
+  if (!collegeId) {
+    const p = parseInt(page || '1', 10);
+    const l = parseInt(limit || '20', 10);
+    const [items, total] = await Promise.all([
+      prisma.hostel.findMany({ skip: (p - 1) * l, take: l, include: { _count: { select: { students: true, blocks: true } }, diningHall: true } }),
+      prisma.hostel.count(),
+    ]);
+    res.json(successResponse(items, 'Hostels retrieved', { page: p, limit: l, total, totalPages: Math.ceil(total / l) }));
+    return;
+  }
   const result = await HostelService.findByCollege(collegeId, parseInt(page || '1', 10), parseInt(limit || '20', 10));
   res.json(successResponse(result.items, 'Hostels retrieved', result.meta));
 });
 
 export const getHostel = asyncHandler(async (req: AuthRequest, res: Response) => {
   const hostel = await HostelService.findById(param(req.params.id));
+  CollegeService.assertAccess(hostel.collegeId, req.user!.collegeId, req.user!.role);
   res.json(successResponse(hostel));
 });
 
@@ -78,7 +89,9 @@ export const getHostel = asyncHandler(async (req: AuthRequest, res: Response) =>
 export const createStudent = asyncHandler(async (req: AuthRequest, res: Response) => {
   const collegeId = req.user!.collegeId!;
   const student = await StudentService.create(collegeId, req.body);
-  res.status(201).json(successResponse(AuthService.sanitizeUser(student), 'Student created'));
+  res.status(201).json(
+    successResponse({ ...AuthService.sanitizeUser(student), student: student.student }, 'Student created')
+  );
 });
 
 export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -90,7 +103,13 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     parseInt(limit || '20', 10),
     search
   );
-  res.json(successResponse(result.items.map(AuthService.sanitizeUser), 'Students retrieved', result.meta));
+  res.json(
+    successResponse(
+      result.items.map((u) => ({ ...AuthService.sanitizeUser(u), student: u.student })),
+      'Students retrieved',
+      result.meta
+    )
+  );
 });
 
 // ─── Dining Halls ────────────────────────────────────────────────────────────
@@ -104,9 +123,9 @@ export const createDiningHall = asyncHandler(async (req: AuthRequest, res: Respo
 });
 
 export const getDiningHalls = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const collegeId = req.user!.collegeId!;
+  const collegeId = req.user!.collegeId;
   const halls = await prisma.diningHall.findMany({
-    where: { collegeId },
+    where: collegeId ? { collegeId } : {},
     include: { timings: true, contractor: true, hostel: true },
   });
   res.json(successResponse(halls));
@@ -115,36 +134,48 @@ export const getDiningHalls = asyncHandler(async (req: AuthRequest, res: Respons
 // ─── Menus ───────────────────────────────────────────────────────────────────
 
 export const createMenu = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const menu = await MenuService.createMenu(req.body.diningHallId, new Date(req.body.menuDate));
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const menu = await MenuService.createMenu(req.body.diningHallId, new Date(req.body.menuDate), collegeId);
   res.status(201).json(successResponse(menu, 'Menu created'));
 });
 
 export const getMenu = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { diningHallId, date } = req.query as { diningHallId: string; date: string };
-  const menu = await MenuService.getMenu(diningHallId, new Date(date));
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const menu = await MenuService.getMenu(diningHallId, new Date(date), collegeId);
   res.json(successResponse(menu));
 });
 
 export const publishMenu = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const menu = await MenuService.publishMenu(param(req.params.id), req.user!.userId);
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const menu = await MenuService.publishMenu(param(req.params.id), req.user!.userId, collegeId);
   res.json(successResponse(menu, 'Menu published'));
 });
 
 export const addDish = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
   const image = req.file ? getFileUrl(req.file.filename) : undefined;
-  const dish = await MenuService.addDish(param(req.params.mealId), { ...req.body, image });
+  const dish = await MenuService.addDish(param(req.params.mealId), { ...req.body, image }, collegeId);
   res.status(201).json(successResponse(dish, 'Dish added'));
+});
+
+export const updateMealAvailability = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const meal = await MenuService.updateMealAvailability(param(req.params.mealId), req.body.isAvailable, collegeId);
+  res.json(successResponse(meal, 'Meal availability updated'));
 });
 
 // ─── Ratings ─────────────────────────────────────────────────────────────────
 
 export const createRating = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const rating = await RatingService.create(req.user!.userId, req.body);
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const rating = await RatingService.create(req.user!.userId, req.body, collegeId);
   res.status(201).json(successResponse(rating, 'Rating submitted'));
 });
 
 export const getMealRatings = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const stats = await RatingService.getMealRatings(param(req.params.mealId));
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const stats = await RatingService.getMealRatings(param(req.params.mealId), collegeId);
   res.json(successResponse(stats));
 });
 
@@ -175,7 +206,7 @@ export const createComplaint = asyncHandler(async (req: AuthRequest, res: Respon
 });
 
 export const getComplaints = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const collegeId = req.user!.collegeId!;
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId!;
   const { page, limit, status } = req.query as { page?: string; limit?: string; status?: string };
   const result = await ComplaintService.findByCollege(
     collegeId,
@@ -187,7 +218,8 @@ export const getComplaints = asyncHandler(async (req: AuthRequest, res: Response
 });
 
 export const updateComplaint = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const complaint = await ComplaintService.updateStatus(param(req.params.id), req.body, req.user!.userId);
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const complaint = await ComplaintService.updateStatus(param(req.params.id), req.body, req.user!.userId, collegeId);
   res.json(successResponse(complaint, 'Complaint updated'));
 });
 
@@ -203,8 +235,21 @@ export const createMealSkip = asyncHandler(async (req: AuthRequest, res: Respons
   res.status(201).json(successResponse(skip, 'Meal skip requested'));
 });
 
+export const getMealSkips = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { page, limit } = req.query as { page?: string; limit?: string };
+  const result = await MealSkipService.findList(
+    req.user!.userId,
+    req.user!.role,
+    req.user!.collegeId,
+    parseInt(page || '1', 10),
+    parseInt(limit || '20', 10)
+  );
+  res.json(successResponse(result.items, 'Meal skips retrieved', result.meta));
+});
+
 export const approveMealSkip = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const skip = await MealSkipService.approve(param(req.params.id), req.user!.userId, req.body.status);
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const skip = await MealSkipService.approve(param(req.params.id), req.user!.userId, req.body.status, collegeId);
   res.json(successResponse(skip, 'Meal skip updated'));
 });
 
@@ -216,13 +261,15 @@ export const createPoll = asyncHandler(async (req: AuthRequest, res: Response) =
 });
 
 export const votePoll = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const poll = await PollService.vote(param(req.params.id), req.body.optionId, req.user!.userId);
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const poll = await PollService.vote(param(req.params.id), req.body.optionId, req.user!.userId, collegeId);
   res.json(successResponse(poll, 'Vote recorded'));
 });
 
 export const getPolls = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
   const polls = await prisma.poll.findMany({
-    where: { collegeId: req.user!.collegeId! },
+    where: collegeId ? { collegeId } : {},
     include: { options: true },
     orderBy: { createdAt: 'desc' },
   });
@@ -237,14 +284,22 @@ export const createSuggestion = asyncHandler(async (req: AuthRequest, res: Respo
 });
 
 export const upvoteSuggestion = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const suggestion = await SuggestionService.upvote(param(req.params.id));
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const suggestion = await SuggestionService.upvote(param(req.params.id), req.user!.userId, collegeId);
   res.json(successResponse(suggestion, 'Upvoted'));
 });
 
+export const approveSuggestion = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
+  const suggestion = await SuggestionService.approve(param(req.params.id), collegeId);
+  res.json(successResponse(suggestion, 'Suggestion approved'));
+});
+
 export const getSuggestions = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
   const { page, limit } = req.query as { page?: string; limit?: string };
   const result = await SuggestionService.findByCollege(
-    req.user!.collegeId!,
+    collegeId,
     parseInt(page || '1', 10),
     parseInt(limit || '20', 10)
   );
@@ -259,9 +314,10 @@ export const createAnnouncement = asyncHandler(async (req: AuthRequest, res: Res
 });
 
 export const getAnnouncements = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const collegeId = req.user!.role === UserRole.SUPER_ADMIN ? null : req.user!.collegeId;
   const { page, limit } = req.query as { page?: string; limit?: string };
   const result = await AnnouncementService.findByCollege(
-    req.user!.collegeId!,
+    collegeId,
     parseInt(page || '1', 10),
     parseInt(limit || '20', 10)
   );
@@ -299,7 +355,16 @@ export const getDashboard = asyncHandler(async (req: AuthRequest, res: Response)
 });
 
 export const getContractorPerformance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const data = await AnalyticsService.getContractorPerformance(param(req.params.id));
+  const contractorId = param(req.params.id);
+  const contractor = await prisma.contractor.findUnique({ where: { id: contractorId } });
+  if (!contractor) throw new AppError(404, 'Contractor not found');
+  if (req.user!.role === UserRole.MESS_OPERATOR && contractor.userId !== req.user!.userId) {
+    throw new AppError(403, 'Access denied to other contractor metrics');
+  }
+  if (req.user!.role !== UserRole.SUPER_ADMIN && contractor.collegeId !== req.user!.collegeId) {
+    throw new AppError(403, 'Cross-tenant access denied');
+  }
+  const data = await AnalyticsService.getContractorPerformance(contractorId);
   res.json(successResponse(data));
 });
 
@@ -325,10 +390,27 @@ export const generateReport = asyncHandler(async (req: AuthRequest, res: Respons
   const startDate = req.body.startDate
     ? new Date(req.body.startDate)
     : new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const format = req.body.format || 'CSV';
+
+  await ReportService.createReportRecord(collegeId, req.user!.userId, req.body.type, format, startDate, endDate);
+
+  if (format === 'PDF') {
+    const pdfBuffer = await ReportService.generatePDF(collegeId, startDate, endDate);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename=cdip-report-${Date.now()}.pdf`);
+    res.send(pdfBuffer);
+    return;
+  }
+
+  if (format === 'EXCEL') {
+    const xlsxBuffer = await ReportService.generateExcel(collegeId, startDate, endDate);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=cdip-report-${Date.now()}.xlsx`);
+    res.send(xlsxBuffer);
+    return;
+  }
 
   const csv = await ReportService.generateCSV(collegeId, startDate, endDate);
-  await ReportService.createReportRecord(collegeId, req.user!.userId, req.body.type, req.body.format, startDate, endDate);
-
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', `attachment; filename=cdip-report-${Date.now()}.csv`);
   res.send(csv);

@@ -7,6 +7,8 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
+const VerifyEmailPage = lazy(() => import('@/pages/auth/VerifyEmailPage'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const MenuPage = lazy(() => import('@/pages/MenuPage'));
 const MenuManagementPage = lazy(() => import('@/pages/MenuManagementPage'));
@@ -72,6 +74,8 @@ export function AppRoutes() {
         <Routes>
           <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
           <Route path="/forgot-password" element={<PublicRoute><ForgotPasswordPage /></PublicRoute>} />
+          <Route path="/reset-password" element={<PublicRoute><ResetPasswordPage /></PublicRoute>} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
 
           <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/dashboard" replace />} />
@@ -79,7 +83,7 @@ export function AppRoutes() {
             <Route path="menu" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'MESS_OPERATOR', 'STUDENT']}><MenuPage /></RoleRoute>} />
             <Route path="menu-management" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'MESS_OPERATOR']}><MenuManagementPage /></RoleRoute>} />
             <Route path="rate" element={<RoleRoute roles={['STUDENT']}><RateMealPage /></RoleRoute>} />
-            <Route path="skip-meal" element={<RoleRoute roles={['STUDENT']}><SkipMealPage /></RoleRoute>} />
+            <Route path="skip-meal" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'STUDENT']}><SkipMealPage /></RoleRoute>} />
             <Route path="complaints" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'STUDENT']}><ComplaintsPage /></RoleRoute>} />
             <Route path="suggestions" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'STUDENT']}><SuggestionsPage /></RoleRoute>} />
             <Route path="polls" element={<RoleRoute roles={['COLLEGE_ADMIN', 'WARDEN', 'STUDENT']}><PollsPage /></RoleRoute>} />

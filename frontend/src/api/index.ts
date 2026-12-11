@@ -28,6 +28,8 @@ export const authApi = {
     api.post<ApiResponse<null>>('/auth/forgot-password', { email }),
   resetPassword: (token: string, password: string) =>
     api.post<ApiResponse<null>>('/auth/reset-password', { token, password }),
+  verifyEmail: (token: string) =>
+    api.get<ApiResponse<null>>('/auth/verify-email', { params: { token } }),
 };
 
 export const analyticsApi = {
@@ -66,10 +68,16 @@ export const menuMgmtApi = {
   publish: (id: string) => api.post<ApiResponse<Menu>>(`/menus/${id}/publish`),
   createSpecialEvent: (data: Record<string, unknown>) =>
     api.post<ApiResponse<Menu>>('/menus/special-event', data),
+  addDish: (mealId: string, data: { name: string; isVegetarian?: boolean; isSpecial?: boolean; calories?: number; description?: string }) =>
+    api.post<ApiResponse<unknown>>(`/meals/${mealId}/dishes`, data),
+  updateMealAvailability: (mealId: string, isAvailable: boolean) =>
+    api.patch<ApiResponse<unknown>>(`/meals/${mealId}/availability`, { isAvailable }),
 };
 
 export const hostelApi = {
   getAll: () => api.get<ApiResponse<Hostel[]>>('/hostels'),
+  create: (data: { name: string; code: string; description?: string; capacity?: number }) =>
+    api.post<ApiResponse<Hostel>>('/hostels', data),
 };
 
 export const menuApi = {
@@ -88,10 +96,14 @@ export const complaintApi = {
 
 export const announcementApi = {
   getAll: () => api.get<ApiResponse<Announcement[]>>('/announcements'),
+  create: (data: { title: string; content: string; type: string; isPinned?: boolean }) =>
+    api.post<ApiResponse<Announcement>>('/announcements', data),
 };
 
 export const pollApi = {
   getAll: () => api.get<ApiResponse<Poll[]>>('/polls'),
+  create: (data: { title: string; description?: string; options: string[] }) =>
+    api.post<ApiResponse<Poll>>('/polls', data),
   vote: (pollId: string, optionId: string) =>
     api.post<ApiResponse<Poll>>(`/polls/${pollId}/vote`, { optionId }),
 };
@@ -101,6 +113,7 @@ export const suggestionApi = {
   create: (data: Record<string, unknown>) =>
     api.post<ApiResponse<Suggestion>>('/suggestions', data),
   upvote: (id: string) => api.post<ApiResponse<Suggestion>>(`/suggestions/${id}/upvote`),
+  approve: (id: string) => api.patch<ApiResponse<Suggestion>>(`/suggestions/${id}/approve`),
 };
 
 export const ratingApi = {
@@ -122,6 +135,10 @@ export const diningHallApi = {
 
 export const collegeApi = {
   getAll: () => api.get<ApiResponse<College[]>>('/colleges'),
+  create: (data: { name: string; city?: string; state?: string; address?: string }) =>
+    api.post<ApiResponse<College>>('/colleges', data),
+  update: (id: string, data: Partial<{ name: string; isActive: boolean }>) =>
+    api.patch<ApiResponse<College>>(`/colleges/${id}`, data),
 };
 
 export const searchApi = {
@@ -135,8 +152,21 @@ export const reportApi = {
 };
 
 export const mealSkipApi = {
+  getAll: (params?: { page?: number }) =>
+    api.get<ApiResponse<Array<{
+      id: string;
+      skipDate: string;
+      mealType: string;
+      reason: string;
+      status: string;
+      notes?: string;
+      student?: { rollNumber: string; user?: { firstName: string; lastName: string } };
+      hostel?: { name: string; code: string };
+    }>>>('/meal-skips', { params }),
   create: (data: Record<string, unknown>) =>
     api.post<ApiResponse<unknown>>('/meal-skips', data),
+  updateStatus: (id: string, status: 'APPROVED' | 'REJECTED') =>
+    api.patch<ApiResponse<unknown>>(`/meal-skips/${id}`, { status }),
 };
 
 export const attendanceApi = {

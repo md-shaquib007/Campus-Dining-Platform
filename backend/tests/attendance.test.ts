@@ -5,12 +5,13 @@ import { MealType } from '@prisma/client';
 
 describe('QRService & Digital Meal Token', () => {
   it('generates and verifies a valid meal pass QR token', () => {
+    const todayStr = new Date().toISOString().split('T')[0];
     const payload = {
       studentId: 'student-123',
       rollNumber: 'CS2024001',
       hostelId: 'hostel-abc',
       mealType: MealType.LUNCH,
-      date: '2026-10-06',
+      date: todayStr,
     };
 
     const { token, expiresAt } = QRService.generateMealToken(payload);
@@ -22,6 +23,18 @@ describe('QRService & Digital Meal Token', () => {
     expect(decoded.studentId).toBe(payload.studentId);
     expect(decoded.rollNumber).toBe(payload.rollNumber);
     expect(decoded.mealType).toBe(payload.mealType);
+  });
+
+  it('rejects QR tokens from past dates', () => {
+    const { token } = QRService.generateMealToken({
+      studentId: 'student-123',
+      rollNumber: 'CS2024001',
+      hostelId: 'hostel-abc',
+      mealType: MealType.LUNCH,
+      date: '2020-01-01',
+    });
+
+    expect(() => QRService.verifyMealToken(token)).toThrow('QR token is not valid for today');
   });
 
   it('rejects tampered QR tokens', () => {

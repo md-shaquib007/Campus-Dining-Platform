@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
   UtensilsCrossed,
@@ -48,7 +47,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Menu Management', href: '/menu-management', icon: ChefHat, roles: ['COLLEGE_ADMIN', 'WARDEN', 'MESS_OPERATOR'] },
   { label: 'Gate Scanner', href: '/attendance-scan', icon: QrCode, roles: ['COLLEGE_ADMIN', 'WARDEN', 'MESS_OPERATOR'] },
   { label: 'Rate Meal', href: '/rate', icon: Star, roles: ['STUDENT'] },
-  { label: 'Skip Meal', href: '/skip-meal', icon: SkipForward, roles: ['STUDENT'] },
+  { label: 'Skip Meal', href: '/skip-meal', icon: SkipForward, roles: ['COLLEGE_ADMIN', 'WARDEN', 'STUDENT'] },
   { label: 'Complaints', href: '/complaints', icon: AlertTriangle, roles: ['COLLEGE_ADMIN', 'WARDEN', 'STUDENT'] },
   { label: 'Suggestions', href: '/suggestions', icon: Lightbulb, roles: ['COLLEGE_ADMIN', 'WARDEN', 'STUDENT'] },
   { label: 'Polls', href: '/polls', icon: Vote, roles: ['COLLEGE_ADMIN', 'WARDEN', 'STUDENT'] },
@@ -62,6 +61,12 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Students', href: '/students', icon: Users, roles: ['COLLEGE_ADMIN', 'WARDEN'] },
   { label: 'Hostels', href: '/hostels', icon: Building2, roles: ['COLLEGE_ADMIN'] },
 ];
+
+const PAGE_TITLES: Record<string, string> = {
+  '/search': 'Search',
+  '/notifications': 'Notifications',
+  '/settings': 'Settings',
+};
 
 export function DashboardLayout() {
   const { user, logout } = useAuth();
@@ -163,9 +168,11 @@ export function DashboardLayout() {
           <button className="lg:hidden" onClick={() => setSidebarOpen(true)}>
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex-1">
-            <h1 className="text-lg font-semibold capitalize">
-              {filteredNav.find((n) => n.href === location.pathname)?.label || 'Dashboard'}
+          <div className="flex-1 min-w-0">
+            <h1 className="text-lg font-semibold truncate">
+              {filteredNav.find((n) => n.href === location.pathname)?.label ||
+                PAGE_TITLES[location.pathname] ||
+                'Dashboard'}
             </h1>
           </div>
           {user?.role === 'STUDENT' && (
@@ -190,18 +197,10 @@ export function DashboardLayout() {
           </Button>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
+        <main className="flex-1 overflow-y-auto p-4 md:p-6">
+          <div key={location.pathname}>
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

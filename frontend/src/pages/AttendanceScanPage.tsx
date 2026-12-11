@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { QrCode, Search, CheckCircle, UserCheck, ShieldAlert } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { QrCode, Search, CheckCircle, UserCheck, ShieldAlert, Users } from 'lucide-react';
 import { attendanceApi } from '@/api';
+import { MEAL_LABELS } from '@/utils';
 import toast from 'react-hot-toast';
 
 export default function AttendanceScanPage() {
+  const queryClient = useQueryClient();
   const [rollNumber, setRollNumber] = useState('');
   const [qrTokenInput, setQrTokenInput] = useState('');
   const [mealType, setMealType] = useState('LUNCH');
@@ -14,6 +17,12 @@ export default function AttendanceScanPage() {
     isMealSkipped: boolean;
     message: string;
   } | null>(null);
+
+  const { data: stats } = useQuery({
+    queryKey: ['attendance-stats'],
+    queryFn: () => attendanceApi.getStats().then((r) => r.data),
+    refetchInterval: 30000,
+  });
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,6 +42,8 @@ export default function AttendanceScanPage() {
       });
 
       setScanResult(res.data);
+      queryClient.invalidateQueries({ queryKey: ['attendance-stats'] });
+
       if (res.data.isMealSkipped) {
         toast.error(`WARNING: ${res.data.student.name} marked this meal as SKIPPED!`);
       } else {
@@ -47,9 +58,11 @@ export default function AttendanceScanPage() {
     }
   };
 
+  const currentMealStat = stats?.statsByMeal?.[mealType];
+
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-2 md:p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Mess Entry Attendance Scanner</h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -58,6 +71,7 @@ export default function AttendanceScanPage() {
         </div>
         <div className="flex items-center gap-2">
           <select
+            aria-label="Meal Type"
             value={mealType}
             onChange={(e) => setMealType(e.target.value)}
             className="px-3 py-2 text-sm font-medium rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-ring"
@@ -70,8 +84,33 @@ export default function AttendanceScanPage() {
         </div>
       </div>
 
+      {stats && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted-foreground">Today&apos;s Checked In ({MEAL_LABELS[mealType]})</p>
+              <p className="text-2xl font-bold mt-1">{currentMealStat?.attended ?? 0}</p>
+            </div>
+            <CheckCircle className="h-6 w-6 text-emerald-500" />
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted-foreground">Approved Skips ({MEAL_LABELS[mealType]})</p>
+              <p className="text-2xl font-bold mt-1">{currentMealStat?.skipped ?? 0}</p>
+            </div>
+            <ShieldAlert className="h-6 w-6 text-amber-500" />
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted-foreground">Total Enrolled Students</p>
+              <p className="text-2xl font-bold mt-1">{stats.totalStudents}</p>
+            </div>
+            <Users className="h-6 w-6 text-primary" />
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Input Form */}
         <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <QrCode className="h-5 w-5 text-primary" /> Gate Entrance Verification
@@ -123,7 +162,6 @@ export default function AttendanceScanPage() {
           </form>
         </div>
 
-        {/* Verification Result Card */}
         <div className="rounded-xl border border-border bg-card p-6 shadow-sm flex flex-col justify-center items-center text-center">
           {scanResult ? (
             <div className="space-y-4 w-full animate-in zoom-in-95">
