@@ -5,7 +5,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import path from 'path';
 import fs from 'fs';
-import { createServer } from 'http';
+import { createServer, type Server } from 'http';
 import { env } from './config';
 import { prisma } from './config/database';
 import logger from './logger';
@@ -14,7 +14,7 @@ import { errorHandler, notFoundHandler } from './middlewares/validate.middleware
 
 const app = express();
 app.set('trust proxy', 1);
-const httpServer = createServer(app);
+let httpServer: Server | undefined;
 
 const resolvedUploadDir = path.isAbsolute(env.UPLOAD_DIR)
   ? env.UPLOAD_DIR
@@ -115,6 +115,7 @@ app.use(errorHandler);
 
 const start = async () => {
   try {
+    httpServer = createServer(app);
     httpServer.listen(env.port, () => {
       logger.info(`CDIP Server v2.0 running on port ${env.port} [${env.NODE_ENV}]`);
       logger.info(`Swagger: http://localhost:${env.port}/api-docs`);
@@ -128,7 +129,8 @@ const start = async () => {
 
 const handleGracefulShutdown = (signal: string) => {
   logger.info(`Received ${signal}. Starting graceful shutdown...`);
-  httpServer.close(async () => {
+  const closeFn = (cb: () => Promise<void>) => (httpServer ? httpServer.close(() => { void cb(); }) : void cb());
+  closeFn(async () => {
     logger.info('HTTP server closed.');
     try {
       await prisma.$disconnect();
@@ -153,5 +155,4 @@ if (!env.isVercel) {
 }
 
 export default app;
-export { httpServer };
 
