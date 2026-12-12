@@ -5,7 +5,7 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.ts",
-      "buildCommand": "npx prisma generate && npm run build"
+      "buildCommand": "rm -rf dist && npx prisma generate"
     },
     "frontend": {
       "root": "frontend",
