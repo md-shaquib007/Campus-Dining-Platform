@@ -32,6 +32,17 @@ try {
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        fontSrc: ["'self'", 'data:', 'https:'],
+        connectSrc: ["'self'", 'https:'],
+        upgradeInsecureRequests: null,
+      },
+    },
     hsts: env.isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
   })
 );
@@ -44,6 +55,9 @@ const allowedOrigins = new Set(
 if (process.env.VERCEL_URL) allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
 if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
   allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+}
+if (process.env.RENDER_EXTERNAL_URL) {
+  allowedOrigins.add(process.env.RENDER_EXTERNAL_URL);
 }
 
 app.use(
@@ -71,7 +85,7 @@ const swaggerSpec = swaggerJsdoc({
       version: '2.0.0',
       description: 'Campus Dining Intelligence Platform — Production API',
     },
-    servers: [{ url: env.isVercel ? '/api/v1' : `http://localhost:${env.port}/api/v1` }],
+    servers: [{ url: env.isProd || env.isVercel ? '/api/v1' : `http://localhost:${env.port}/api/v1` }],
     components: {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -109,6 +123,26 @@ app.get('/health/readiness', async (_req, res) => {
 });
 
 app.use('/api/v1', routes);
+
+const publicDirCandidates = [
+  process.env.FRONTEND_DIST_DIR,
+  path.join(process.cwd(), 'public'),
+  path.join(__dirname, '..', 'public'),
+].filter((dir): dir is string => Boolean(dir));
+
+const frontendDistDir = !env.isVercel
+  ? publicDirCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')))
+  : undefined;
+
+if (frontendDistDir) {
+  app.use(express.static(frontendDistDir, { index: false }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/health')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);
