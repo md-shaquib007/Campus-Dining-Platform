@@ -33,6 +33,7 @@ createRoot(document.getElementById('root')!).render(
               <AppRoutes />
               <Toaster
                 position="top-right"
+                containerStyle={{ top: 64 }}
                 toastOptions={{
                   className: 'text-sm',
                   duration: 4000,

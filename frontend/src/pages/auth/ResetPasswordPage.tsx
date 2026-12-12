@@ -38,8 +38,13 @@ export default function ResetPasswordPage() {
       await authApi.resetPassword(token, data.password);
       setDone(true);
       toast.success('Password reset successfully');
-    } catch {
-      toast.error('Invalid or expired reset token');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const msg =
+        status && status >= 500
+          ? 'Server error — please try again later'
+          : err?.response?.data?.message || 'Invalid or expired reset token';
+      toast.error(msg);
     }
   };
 

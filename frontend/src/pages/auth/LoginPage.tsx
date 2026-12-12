@@ -32,8 +32,15 @@ export default function LoginPage() {
       await login(data.email, data.password);
       toast.success('Welcome back!');
       navigate('/dashboard');
-    } catch {
-      toast.error('Invalid email or password');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const msg =
+        status && status >= 500
+          ? 'Server error — please try again later'
+          : !err?.response
+            ? 'Unable to reach server'
+            : err?.response?.data?.message || 'Invalid email or password';
+      toast.error(msg);
       setLoading(false);
     }
   };

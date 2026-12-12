@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import path from 'path';
 import { z } from 'zod';
 
 dotenv.config();
@@ -46,8 +47,20 @@ if (parsed.data.NODE_ENV === 'production') {
   }
 }
 
+const effectiveUploadDir =
+  isVercel && !parsed.data.UPLOAD_DIR.startsWith('/tmp')
+    ? path.posix.join('/tmp', path.basename(parsed.data.UPLOAD_DIR) || 'uploads')
+    : parsed.data.UPLOAD_DIR;
+
+const effectiveFrontendUrl =
+  isVercel && vercelUrl && parsed.data.FRONTEND_URL.includes('localhost')
+    ? `https://${vercelUrl}`
+    : parsed.data.FRONTEND_URL;
+
 export const env = {
   ...parsed.data,
+  FRONTEND_URL: effectiveFrontendUrl,
+  UPLOAD_DIR: effectiveUploadDir,
   DATABASE_URL: parsed.data.DATABASE_URL ?? 'postgresql://localhost:5432/cdip',
   port: parseInt(parsed.data.PORT, 10),
   maxFileSize: parseInt(parsed.data.MAX_FILE_SIZE, 10),

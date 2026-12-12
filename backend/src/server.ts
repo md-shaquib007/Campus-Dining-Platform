@@ -20,8 +20,14 @@ const resolvedUploadDir = path.isAbsolute(env.UPLOAD_DIR)
   ? env.UPLOAD_DIR
   : path.join(process.cwd(), env.UPLOAD_DIR);
 
-if (!env.isVercel && !fs.existsSync('logs')) fs.mkdirSync('logs');
-if (!fs.existsSync(resolvedUploadDir)) fs.mkdirSync(resolvedUploadDir, { recursive: true });
+if (!env.isVercel && !fs.existsSync('logs')) {
+  fs.mkdirSync('logs', { recursive: true });
+}
+try {
+  if (!fs.existsSync(resolvedUploadDir)) fs.mkdirSync(resolvedUploadDir, { recursive: true });
+} catch (err) {
+  logger.warn('Could not initialize upload directory:', err);
+}
 
 app.use(
   helmet({

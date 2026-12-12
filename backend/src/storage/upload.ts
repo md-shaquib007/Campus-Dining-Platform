@@ -5,8 +5,12 @@ import fs from 'fs';
 import { env } from '../config';
 
 const uploadDir = env.UPLOAD_DIR;
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+try {
+  if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  }
+} catch {
+  // Ignore on read-only serverless filesystems when configured with non-/tmp path
 }
 
 const storage = multer.diskStorage({
