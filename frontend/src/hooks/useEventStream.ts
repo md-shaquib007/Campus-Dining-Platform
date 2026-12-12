@@ -8,11 +8,16 @@ export function useEventStream(enabled = true) {
   const queryClient = useQueryClient();
   const sourceRef = useRef<EventSource | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const connect = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
     if (sourceRef.current) {
       sourceRef.current.close();
@@ -28,6 +33,14 @@ export function useEventStream(enabled = true) {
     source.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (data.type === 'connected' && data.mode === 'serverless') {
+          source.close();
+          sourceRef.current = null;
+          pollRef.current = setInterval(() => {
+            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          }, 30000);
+          return;
+        }
         if (data.type === 'MENU_PUBLISHED') {
           toast.success('New menu published!');
           queryClient.invalidateQueries({ queryKey: ['menu'] });
@@ -56,6 +69,7 @@ export function useEventStream(enabled = true) {
     connect();
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (pollRef.current) clearInterval(pollRef.current);
       sourceRef.current?.close();
     };
   }, [connect]);

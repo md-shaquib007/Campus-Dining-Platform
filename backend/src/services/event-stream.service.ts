@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { env } from '../config';
 import logger from '../logger';
 
 type Client = { userId: string; res: Response };
@@ -13,6 +14,14 @@ export class EventStreamService {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+
+    if (env.isVercel) {
+      // Avoid 300s Vercel serverless function timeouts; client switches to polling when mode=serverless
+      res.write('retry: 30000\n\n');
+      res.write(`data: ${JSON.stringify({ type: 'connected', mode: 'serverless', timestamp: new Date().toISOString() })}\n\n`);
+      res.end();
+      return;
+    }
 
     res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
 

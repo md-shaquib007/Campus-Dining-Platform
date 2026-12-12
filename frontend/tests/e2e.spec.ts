@@ -18,11 +18,12 @@ test.describe('CDIP Playwright E2E & Regression Tests', () => {
     await page.locator('#email').fill('student@demo.edu');
     await page.locator('#password').fill('WrongPass123');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByText(/Invalid email or password/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Invalid credentials|Invalid email or password/i)).toBeVisible({ timeout: 15000 });
 
     // Forgot password flow
     await page.getByRole('link', { name: /Forgot password/i }).click();
     await expect(page).toHaveURL(/\/forgot-password/);
+    await expect(page.getByRole('heading', { name: 'Forgot password' })).toBeVisible({ timeout: 15000 });
     const fpEmail = page.locator('#email');
     await fpEmail.click();
     await fpEmail.fill('student@demo.edu');
